@@ -15,6 +15,7 @@ pub mod folder;
 pub mod live;
 pub mod markup;
 mod meta;
+pub mod scale;
 pub mod symbol;
 
 #[cfg(feature = "client")]

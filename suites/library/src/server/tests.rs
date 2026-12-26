@@ -719,17 +719,17 @@ fn a_sheet_is_served_in_tiles_to_those_who_may_read_it() {
     assert_eq!(sheets.pages, ses_plan_read::tiles::page_sizes(&pdf).unwrap());
     assert_eq!(sheets.dpi, [25.0, 50.0, 100.0, 200.0, 400.0]);
 
-    let png = w.library.tile(&ada, doc, 1, 0, [0, 0]).unwrap();
+    let png = w.library.tile(&ada, doc, 1, 0, [0, 0], false).unwrap();
     assert!(png.starts_with(b"\x89PNG"));
-    let again = w.library.tile(&ada, doc, 1, 0, [0, 0]).unwrap();
+    let again = w.library.tile(&ada, doc, 1, 0, [0, 0], false).unwrap();
     assert!(Arc::ptr_eq(&png, &again), "drawn once");
 
     // Drawn already, and still not for someone off the project.
-    assert!(matches!(w.library.tile(&bea, doc, 1, 0, [0, 0]), Err(SesError::NotFound(_))));
+    assert!(matches!(w.library.tile(&bea, doc, 1, 0, [0, 0], false), Err(SesError::NotFound(_))));
     assert!(matches!(w.library.sheets(&bea, doc), Err(SesError::NotFound(_))));
 
-    assert!(w.library.tile(&ada, doc, 1, 0, [9999, 0]).is_err());
-    assert!(w.library.tile(&ada, doc, 99, 0, [0, 0]).is_err());
+    assert!(w.library.tile(&ada, doc, 1, 0, [9999, 0], false).is_err());
+    assert!(w.library.tile(&ada, doc, 99, 0, [0, 0], false).is_err());
     assert_eq!(w.library.tiles.blocks(), 1, "a refusal is not kept");
 
     let text = upload(&w, &ada, job, "note.txt", b"not a drawing", false, "", "").doc.id;
@@ -754,7 +754,7 @@ fn many_people_on_one_sheet_share_one_drawing_and_old_ones_go() {
         for _ in 0..8 {
             s.spawn(|| {
                 start.wait();
-                cache.tile(blob, 1, 0, [0, 0], read).unwrap()
+                cache.tile((blob, false), 1, 0, [0, 0], read).unwrap()
             });
         }
     });
@@ -766,7 +766,7 @@ fn many_people_on_one_sheet_share_one_drawing_and_old_ones_go() {
     reads.store(0, Ordering::SeqCst);
     std::thread::scope(|s| {
         for _ in 0..8 {
-            s.spawn(|| roomy.tile(blob, 1, 0, [0, 0], read).unwrap());
+            s.spawn(|| roomy.tile((blob, false), 1, 0, [0, 0], read).unwrap());
         }
     });
     assert_eq!(reads.load(Ordering::SeqCst), 1);
@@ -875,7 +875,7 @@ mod markup {
     use ses_ports::{Documents, Scope};
 
     fn cloud(x: f64) -> Shape {
-        Shape { kind: MarkKind::Cloud, points: vec![[x, 10.0], [x + 90.0, 60.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5, symbol: None }
+        Shape { kind: MarkKind::Cloud, points: vec![[x, 10.0], [x + 90.0, 60.0]], text: String::new(), color: "#d32f2f".into(), width: 1.5, symbol: None, look: None }
     }
 
     fn add(id: u128, x: f64) -> Change {
@@ -1168,6 +1168,238 @@ mod markup {
         assert_eq!(w.library.scales(&ada, f, None, 1).unwrap(), saved);
         let again = w.library.save_scales(&ada, f, None, 1, saved.version, &SheetScales::default()).unwrap();
         assert_eq!(again.version, saved.version + 1, "still the same record");
+    }
+
+    mod in_pdf {
+        use super::*;
+        use crate::server::annots::{self, Frame};
+        use crate::symbol;
+        use lopdf::{Dictionary, Document, Object, dictionary};
+
+        /// The sample plan, turned and cropped, with these annotations on it.
+        /// A `Group` one belongs to the one before it.
+        fn pdf(turn: i64, annots: Vec<Dictionary>) -> Vec<u8> {
+            let mut doc = Document::load_mem(&ses_plan_read::sample::cad_plan_pdf()).unwrap();
+            let page = *doc.get_pages().values().next().unwrap();
+            let mut ids: Vec<Object> = Vec::new();
+            for mut a in annots {
+                if a.has(b"RT") {
+                    a.set("IRT", ids.last().unwrap().clone());
+                }
+                ids.push(doc.add_object(a).into());
+            }
+            let page = doc.get_object_mut(page).unwrap().as_dict_mut().unwrap();
+            page.set("Annots", ids);
+            page.set("Rotate", turn);
+            page.set("CropBox", vec![20.into(), 30.into(), 700.into(), 500.into()]);
+            let mut out = Vec::new();
+            doc.save_to(&mut out).unwrap();
+            out
+        }
+
+        fn nums(v: &[f32]) -> Object {
+            v.iter().map(|v| Object::Real(*v)).collect::<Vec<_>>().into()
+        }
+
+        /// As Bluebeam writes them.
+        fn bluebeam() -> Vec<Dictionary> {
+            let s = Object::string_literal;
+            let unit = |c: f32, u: &str| Object::from(vec![dictionary! { "C" => c, "U" => Object::string_literal(u) }.into()]);
+            vec![
+                dictionary! {
+                    "Subtype" => "FreeText", "IT" => "FreeTextCallout", "NM" => s("CALL"), "T" => s("Aaron"), "CreationDate" => s("D:20260105034907-07'00'"),
+                    "Contents" => s("F30"), "Rect" => nums(&[100.0, 100.0, 200.0, 160.0]), "RD" => nums(&[60.0, 40.0, 2.0, 2.0]), "C" => nums(&[1.0, 1.0, 1.0]),
+                    "CL" => nums(&[102.0, 102.0, 140.0, 150.0, 160.0, 150.0]), "CLEx" => nums(&[110.0, 104.0]), "BE" => dictionary! { "S" => "C" },
+                    "DA" => s("1 0 0 rg /Times 10 Tf"), "DS" => s("font: Times-Roman 10pt; color:#0000A0")
+                },
+                dictionary! {
+                    "Subtype" => "Polygon", "NM" => s("BOX"), "T" => s("Aaron"), "C" => nums(&[1.0, 0.0, 0.0]), "IC" => nums(&[1.0, 1.0, 1.0]),
+                    "Rect" => nums(&[300.0, 200.0, 314.0, 237.0]), "Vertices" => nums(&[288.0, 211.0, 325.0, 211.0, 325.0, 225.0, 288.0, 225.0]), "Rotation" => 270
+                },
+                dictionary! {
+                    "Subtype" => "FreeText", "RT" => "Group", "NM" => s("WORD"), "Contents" => s("B2-3"), "Rect" => nums(&[300.0, 200.0, 314.0, 237.0]), "Rotation" => 270,
+                    "DA" => s("1 0 0 rg /Helv 10 Tf"), "DS" => s("font: Helvetica 10pt; color:#0000FF")
+                },
+                dictionary! {
+                    "Subtype" => "Line", "IT" => "LineDimension", "NM" => s("DIM"), "T" => s("Aaron"), "C" => nums(&[1.0, 0.0, 0.0]), "Contents" => s("10'-0\""),
+                    "Rect" => nums(&[400.0, 300.0, 580.0, 330.0]), "L" => nums(&[400.0, 300.0, 580.0, 300.0]), "LL" => 20,
+                    "Measure" => dictionary! { "X" => unit(0.055_556, "ft' in\""), "D" => unit(1.0, "'") }
+                },
+                dictionary! { "Subtype" => "Stamp", "Subj" => s("Approved"), "Rect" => nums(&[400.0, 400.0, 500.0, 430.0]) },
+                dictionary! { "Subtype" => "Square", "T" => s("AutoCAD SHX Text"), "Contents" => s("NOTE"), "Rect" => nums(&[50.0, 50.0, 90.0, 60.0]) },
+                dictionary! { "Subtype" => "Link", "Rect" => nums(&[50.0, 50.0, 90.0, 60.0]) },
+            ]
+        }
+
+        fn filed(w: &World, pdf: &[u8]) -> (Principal, Principal, NodeRef) {
+            let ada = person(w, "ada", &[Role::Engineer]);
+            let id = project(w, &ada, "ADA1");
+            let f = upload(w, &ada, id, "S-2.pdf", pdf, false, "", "").filing;
+            (ada, person(w, "bea", &[Role::Drafter]), f)
+        }
+
+        #[test]
+        fn marks_from_another_program_become_marks_here_once() {
+            let w = world();
+            let (ada, bea, f) = filed(&w, &pdf(0, bluebeam()));
+            let there = w.library.in_pdf(&ada, f, None).unwrap();
+            assert_eq!((there.waiting.as_slice(), there.left.as_slice()), (&[(1, 3)][..], &[("Approved".to_string(), 1)][..]));
+            assert!(w.library.in_pdf(&bea, f, None).is_err() && w.library.bring_in(&bea, f, None).is_err(), "not on the project");
+
+            assert_eq!(w.library.bring_in(&ada, f, None).unwrap().total(), 0);
+            let on = w.library.marks(&ada, f, None, 1).unwrap();
+            assert!(on.brought() && on.marks.iter().all(|m| m.came.as_ref().unwrap().author == "Aaron" && m.author == ada.person));
+            let of = |k: MarkKind| on.marks.iter().find(|m| m.shape.kind == k).unwrap();
+            let note = of(MarkKind::Text);
+            let look = note.shape.look.clone().unwrap();
+            assert_eq!((note.made_ms, note.shape.text.as_str(), note.shape.color.as_str(), look.size, look.clouded), (1_767_610_147_000, "F30", "#ff0000", 10.0, true));
+            assert_eq!(look.ink.unwrap()[1], "#0000a0");
+            assert_eq!(note.shape.points[1..], [[82.0, 398.0], [90.0, 396.0]], "every arrow, from the crop box's top left");
+            let tag = of(MarkKind::Symbol);
+            assert_eq!(tag.shape.symbol.as_ref().unwrap().values["mark"], "B2-3");
+            let [a, b] = tag.shape.points[..] else { panic!("a tag runs one way") };
+            assert_eq!((a, b[0] == a[0], b[1] < a[1]), ([286.5, 282.0], true, true), "it reads up the sheet");
+            let measured = of(MarkKind::Dimension);
+            assert_eq!((measured.shape.text.as_str(), measured.shape.look.as_ref().unwrap().lift), ("", 20.0), "SES reads the length itself");
+            assert_eq!(w.library.scales(&ada, f, None, 1).unwrap().scales.views[0].ft_per_in, 4.0);
+
+            // Changed and removed here, then asked for again: nothing comes back.
+            w.library.change_marks(&ada, f, None, 1, &[Change { mark: note.id, what: What::Remove }]).unwrap();
+            let before = w.library.marks(&ada, f, None, 1).unwrap();
+            w.library.bring_in(&ada, f, None).unwrap();
+            assert_eq!(w.library.marks(&ada, f, None, 1).unwrap(), before);
+            let first = &w.library.mark_history(&ada, f, 1, note.id).unwrap()[0];
+            assert_eq!(first.did(None, &symbol::Symbols::default()), "brought it in from the PDF");
+        }
+
+        #[test]
+        fn a_scale_people_set_stays_and_a_measure_that_differs_says_so() {
+            let w = world();
+            let (ada, _, f) = filed(&w, &pdf(0, bluebeam()));
+            let mine = SheetScales { views: vec![ScaleView { name: "Plan".into(), rect: [0.0, 0.0, 700.0, 500.0], ft_per_in: 8.0 }] };
+            w.library.save_scales(&ada, f, None, 1, 0, &mine).unwrap();
+            w.library.bring_in(&ada, f, None).unwrap();
+            assert_eq!(w.library.scales(&ada, f, None, 1).unwrap().scales, mine);
+            let on = w.library.marks(&ada, f, None, 1).unwrap();
+            assert_eq!(on.marks.iter().find(|m| m.shape.kind == MarkKind::Dimension).unwrap().shape.text, "(PDF says 10'-0\")");
+        }
+
+        /// One of each kind, with something in every field.
+        fn every_kind() -> Vec<Shape> {
+            let (a, b) = ([120.0, 90.0], [260.0, 150.0]);
+            let look = |l: Look| Some(l);
+            let mut tag = symbol::all().find(|s| s.id == "beam-tag").unwrap().fresh();
+            tag.values.insert("size".into(), "W12\u{d7}26".into());
+            let drift = symbol::all().find(|s| s.id == "snow-drift").unwrap().fresh();
+            let footing = symbol::all().find(|s| s.id == "footing").unwrap().fresh();
+            vec![
+                Shape::new(MarkKind::Pen, vec![a, [130.0, 100.0], [150.0, 95.0]]),
+                Shape { look: look(Look { fill: Some("#c0c0c0".into()), faint: 0.5, dashed: true, ..Default::default() }), ..Shape::new(MarkKind::Pen, vec![a, [160.0, 90.0], b, a]) },
+                Shape::new(MarkKind::Highlight, vec![a, b]),
+                Shape { text: "check \u{201c}this\u{201d}".into(), ..Shape::new(MarkKind::Cloud, vec![a, b]) },
+                Shape { text: "here".into(), ..Shape::new(MarkKind::Arrow, vec![a, b]) },
+                Shape { text: "One\nTwo".into(), look: look(Look { turn: 90.0, size: 9.0, bare: true, ..Default::default() }), ..Shape::new(MarkKind::Text, vec![a]) },
+                Shape { text: "Which post?".into(), look: look(Look { clouded: true, ..Default::default() }), ..Shape::new(MarkKind::Text, vec![a, b, [90.0, 200.0]]) },
+                Shape { look: look(Look { lift: 12.0, ..Default::default() }), ..Shape::new(MarkKind::Dimension, vec![a, b]) },
+                Shape { symbol: Some(tag), ..Shape::new(MarkKind::Symbol, vec![a, [120.0, 50.0]]) },
+                Shape { symbol: Some(drift), ..Shape::new(MarkKind::Symbol, vec![a, b]) },
+                Shape { symbol: Some(footing), ..Shape::new(MarkKind::Symbol, vec![b]) },
+            ]
+        }
+
+        #[test]
+        fn a_saved_pdf_is_the_original_with_more_and_reads_back_the_same() {
+            for turn in [0, 90, 180, 270] {
+                let w = world();
+                let from = pdf(turn, bluebeam());
+                let (ada, _, f) = filed(&w, &from);
+                w.library.bring_in(&ada, f, None).unwrap();
+                let adds: Vec<Change> = every_kind().into_iter().zip(1u128..).map(|(s, n)| Change { mark: NodeRef::new(spaces::SHEET_MARK.id, n), what: What::Add(s) }).collect();
+                let made = w.library.change_marks(&ada, f, None, 1, &adds).unwrap();
+                assert!(made.refused.iter().all(Option::is_none), "{:?}", made.refused);
+
+                let out = w.library.with_marks(&ada, f, None).unwrap();
+                assert!(out.starts_with(&from), "the original comes first, whole");
+                let job = w.library.filing_project(f).unwrap();
+                let again = upload(&w, &ada, job, "S-3.pdf", &out, false, "", "").filing;
+                let there = w.library.in_pdf(&ada, again, None).unwrap();
+                assert_eq!(there.left, [("Approved".to_string(), 1)], "what SES cannot draw is still in it");
+                w.library.bring_in(&ada, again, None).unwrap();
+                let shapes = |f| {
+                    let mut all: Vec<String> = w.library.marks(&ada, f, None, 1).unwrap().marks.iter().map(|m| format!("{:?}", m.shape)).collect();
+                    all.sort();
+                    all
+                };
+                assert_eq!(shapes(f), shapes(again), "turned {turn}");
+            }
+        }
+
+        /// The annotations on the first page, changed.
+        fn changed(bytes: &[u8], mut change: impl FnMut(&mut Dictionary)) -> Vec<Shape> {
+            let mut doc = Document::load_mem(bytes).unwrap();
+            let page = *doc.get_pages().values().next().unwrap();
+            let ids: Vec<_> = doc.get_dictionary(page).unwrap().get(b"Annots").unwrap().as_array().unwrap().iter().map(|o| o.as_reference().unwrap()).collect();
+            for id in ids {
+                change(doc.get_object_mut(id).unwrap().as_dict_mut().unwrap());
+            }
+            annots::read(&doc, &|_| true).remove(0).found.into_iter().map(|f| f.shape).collect()
+        }
+
+        #[test]
+        fn a_symbol_moved_in_another_program_keeps_its_values_and_a_reworded_one_is_read_anew() {
+            let w = world();
+            let (ada, _, f) = filed(&w, &pdf(90, vec![]));
+            let mut tag = symbol::all().find(|s| s.id == "beam-tag").unwrap().fresh();
+            tag.values.insert("mark".into(), "B7".into());
+            tag.values.insert("size".into(), "W8".into());
+            let shape = Shape { symbol: Some(tag.clone()), ..Shape::new(MarkKind::Symbol, vec![[100.0, 100.0], [140.0, 100.0]]) };
+            w.library.change_marks(&ada, f, None, 1, &[Change { mark: NodeRef::new(spaces::SHEET_MARK.id, 1), what: What::Add(shape) }]).unwrap();
+            let out = w.library.with_marks(&ada, f, None).unwrap();
+
+            let moved = changed(&out, |a| {
+                let r: Vec<f32> = a.get(b"Rect").unwrap().as_array().unwrap().iter().map(|o| o.as_float().unwrap()).collect();
+                a.set("Rect", nums(&[r[0] + 30.0, r[1] + 5.0, r[2] + 30.0, r[3] + 5.0]));
+            });
+            // Up the paper is to the right on this turned sheet.
+            assert_eq!((moved.len(), moved[0].symbol.as_ref(), moved[0].points[0]), (1, Some(&tag), [105.0, 130.0]));
+
+            let reworded = changed(&out, |a| a.set("Contents", Object::string_literal("B9")));
+            assert_eq!((reworded.len(), reworded[0].kind, reworded[0].text.as_str()), (1, MarkKind::Text, "B9"));
+        }
+
+        #[test]
+        fn a_place_is_the_same_place_on_paper_and_back() {
+            for turn in [0, 90, 180, 270] {
+                let bytes = pdf(turn, vec![]);
+                let doc = Document::load_mem(&bytes).unwrap();
+                let frame = Frame::of(&doc, *doc.get_pages().values().next().unwrap()).unwrap();
+                assert_eq!(frame.size(), ses_plan_read::tiles::page_sizes(&bytes).unwrap()[0]);
+                let p = [12.0, 34.0];
+                assert_eq!(frame.shown(frame.on_paper(p)), p);
+            }
+        }
+
+        #[test]
+        fn the_sheet_is_drawn_without_the_marks_that_were_brought_in() {
+            let w = world();
+            let mut box_ = bluebeam().remove(1);
+            let ap = lopdf::Stream::new(dictionary! { "Subtype" => "Form", "BBox" => nums(&[0.0, 0.0, 10.0, 10.0]) }, b"1 0 0 rg 0 0 10 10 re f".to_vec());
+            box_.set("Rect", nums(&[100.0, 100.0, 300.0, 300.0]));
+            let mut bytes = Document::load_mem(&pdf(0, vec![box_])).unwrap();
+            let form = bytes.add_object(ap);
+            let page = *bytes.get_pages().values().next().unwrap();
+            let first = bytes.get_dictionary(page).unwrap().get(b"Annots").unwrap().as_array().unwrap()[0].as_reference().unwrap();
+            bytes.get_object_mut(first).unwrap().as_dict_mut().unwrap().set("AP", dictionary! { "N" => form });
+            let mut with = Vec::new();
+            bytes.save_to(&mut with).unwrap();
+            let (ada, _, f) = filed(&w, &with);
+            let edition = w.library.filing(&ada, f).unwrap().edition.id;
+            let draw = |bare| w.library.tile(&ada, edition, 1, 0, [0, 0], bare).unwrap();
+            let (seen, bare) = (draw(false), draw(true));
+            let clean = pdf(0, vec![]);
+            let plain = ses_plan_read::tiles::block(&clean, 1, 0, [0, 0]).unwrap().remove(0).1;
+            assert!(*seen != plain && *bare == plain);
+        }
     }
 }
 

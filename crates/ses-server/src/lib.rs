@@ -225,6 +225,7 @@ pub fn build(
     }
     let library = Arc::new(
         suite_library::server::LibraryService::new(graph.clone(), project.clone(), blobs)
+            .with_people(auth.clone())
             .with_citations(Arc::new(ses_calc_store::SheetReader(graph.clone()))),
     );
 

@@ -15,6 +15,8 @@ use crate::markup::*;
 use crate::symbol::{Placed, Symbols};
 
 pub(super) const MAX_POINTS: usize = 5000;
+/// The most places one note can point at.
+const MAX_TIPS: usize = 40;
 const MAX_WORDS: usize = 2000;
 const MAX_CHANGES: usize = 500;
 const MAX_VIEWS: usize = 60;
@@ -27,7 +29,7 @@ const PAGE: &str = "page";
 /// the page's revision never goes down. The ledger keeps every version;
 /// `mark.last` in the same commit says whose each one is.
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
-struct MarkNode {
+pub(super) struct MarkNode {
     #[n(0)]
     kind: u8,
     /// x, y, x, y...
@@ -45,9 +47,14 @@ struct MarkNode {
     removed: bool,
     /// When this version was stored.
     #[n(7)]
-    changed_ms: i64,
+    pub(super) changed_ms: i64,
     #[n(8)]
     symbol: Option<PlacedPart>,
+    #[n(9)]
+    look: Option<Look>,
+    /// Who drew it in another program, for one that was in the PDF.
+    #[n(10)]
+    pub(super) came: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -63,19 +70,19 @@ struct PlacedPart {
 impl Record for MarkNode {}
 
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
-struct ViewPart {
+pub(super) struct ViewPart {
     #[n(0)]
-    name: String,
+    pub(super) name: String,
     #[n(1)]
-    rect: Vec<f64>,
+    pub(super) rect: Vec<f64>,
     #[n(2)]
-    ft_per_in: f64,
+    pub(super) ft_per_in: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
-struct ScalesNode {
+pub(super) struct ScalesNode {
     #[n(0)]
-    views: Vec<ViewPart>,
+    pub(super) views: Vec<ViewPart>,
 }
 
 impl Record for ScalesNode {}
@@ -84,8 +91,8 @@ impl Record for ScalesNode {}
 const KINDS: [MarkKind; 7] = [MarkKind::Pen, MarkKind::Highlight, MarkKind::Cloud, MarkKind::Arrow, MarkKind::Text, MarkKind::Dimension, MarkKind::Symbol];
 
 impl MarkNode {
-    fn of(shape: &Shape, made_ms: i64) -> Self {
-        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false, changed_ms: made_ms, symbol: None };
+    pub(super) fn of(shape: &Shape, made_ms: i64) -> Self {
+        let mut node = Self { kind: 0, points: vec![], text: String::new(), color: String::new(), width: 0.0, made_ms, removed: false, changed_ms: made_ms, symbol: None, look: None, came: None };
         node.set(shape);
         node
     }
@@ -97,6 +104,7 @@ impl MarkNode {
         self.color.clone_from(&s.color);
         self.width = s.width;
         self.symbol = s.symbol.as_ref().map(|p| PlacedPart { id: p.id.clone(), version: p.version, values: p.values.clone() });
+        self.look.clone_from(&s.look);
     }
 
     fn shape(&self) -> Shape {
@@ -107,16 +115,17 @@ impl MarkNode {
             color: self.color.clone(),
             width: self.width,
             symbol: self.symbol.as_ref().map(|p| Placed { id: p.id.clone(), version: p.version, values: p.values.clone() }),
+            look: self.look.clone(),
         }
     }
 }
 
 /// One page of one edition of a filing.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Sheet {
-    filing: NodeRef,
-    edition: NodeRef,
-    page: u32,
+pub(super) struct Sheet {
+    pub(super) filing: NodeRef,
+    pub(super) edition: NodeRef,
+    pub(super) page: u32,
 }
 
 impl Sheet {
@@ -125,7 +134,7 @@ impl Sheet {
     }
 
     /// What says that `node` belongs to this sheet.
-    fn edge(&self, kind: &str, role: &str, node: NodeRef) -> Edge {
+    pub(super) fn edge(&self, kind: &str, role: &str, node: NodeRef) -> Edge {
         store::edge_attr(kind, &[(role, node), ("filing", self.filing), ("edition", self.edition)], PAGE, &self.page.to_string())
     }
 
@@ -139,7 +148,7 @@ impl Sheet {
     }
 
     /// Scales from before editions keep the id they had.
-    fn scales(&self, g: &dyn Graph) -> GraphResult<NodeRef> {
+    pub(super) fn scales(&self, g: &dyn Graph) -> GraphResult<NodeRef> {
         let Self { filing, edition, page } = self;
         let have = self.nodes(g, kinds::SCALES_ON, "scales")?.first().copied();
         Ok(have.unwrap_or_else(|| NodeRef::new(spaces::SHEET_SCALES.id, content_id(&format!("library.scales/v2/{filing}/{edition}/{page}")))))
@@ -190,12 +199,13 @@ pub(super) fn is_color(s: &str) -> bool {
     s.strip_prefix('#').is_some_and(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn check(s: &Shape, known: &Symbols) -> Result<(), String> {
+pub(super) fn check(s: &Shape, known: &Symbols) -> Result<(), String> {
     let n = s.points.len();
     let fits = match s.kind {
         MarkKind::Pen | MarkKind::Highlight => (2..=MAX_POINTS).contains(&n),
         MarkKind::Cloud | MarkKind::Arrow | MarkKind::Dimension => n == 2,
-        MarkKind::Text | MarkKind::Symbol => n == 1 || n == 2,
+        MarkKind::Text => (1..=MAX_TIPS + 1).contains(&n),
+        MarkKind::Symbol => n == 1 || n == 2,
     };
     match &s.symbol {
         Some(p) if s.kind == MarkKind::Symbol => p.check(known)?,
@@ -213,6 +223,11 @@ fn check(s: &Shape, known: &Symbols) -> Result<(), String> {
     }
     if !is_color(&s.color) {
         return Err("That is not a color".into());
+    }
+    if let Some(l) = &s.look
+        && !([l.size, l.wide, l.faint].iter().all(|v| (0.0..=FAR).contains(v)) && l.turn.abs() <= 360.0 && l.lift.abs() <= FAR && l.fill.iter().chain(l.ink.iter().flatten()).all(|c| is_color(c)))
+    {
+        return Err("That is not how a mark can look".into());
     }
     if !(0.1..=100.0).contains(&s.width) {
         return Err("That line width does not fit a sheet".into());
@@ -233,7 +248,7 @@ impl LibraryService {
 
     /// The sheet that was asked for, of the edition the project is at when
     /// none is named, and whether the caller may draw on it.
-    fn sheet(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32) -> SesResult<(Sheet, bool)> {
+    pub(super) fn sheet(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32) -> SesResult<(Sheet, bool)> {
         let work = self.may_draw(p, filing, page)?;
         let edition = match edition {
             Some(id) => self.edition_on(filing, id)?.id,
@@ -242,7 +257,7 @@ impl LibraryService {
         Ok((Sheet { filing, edition, page }, work))
     }
 
-    fn must_draw(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32) -> SesResult<Sheet> {
+    pub(super) fn must_draw(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32) -> SesResult<Sheet> {
         let (sheet, work) = self.sheet(p, filing, edition, page)?;
         if work {
             Ok(sheet)
@@ -261,7 +276,7 @@ impl LibraryService {
             let node: MarkNode = ses_ports::cbor::decode(&bytes)?;
             let author = g.follow(id, kinds::MARK_BY, "person")?.unwrap_or(p.person);
             let changed_by = g.follow(id, kinds::MARK_LAST, "person")?.unwrap_or(author);
-            marks.push(MarkDto { id: *id, shape: node.shape(), author, made_ms: node.made_ms, changed_by, changed_ms: node.changed_ms, removed: node.removed });
+            marks.push(MarkDto { id: *id, shape: node.shape(), author, made_ms: node.made_ms, changed_by, changed_ms: node.changed_ms, removed: node.removed, came: node.came.map(|author| Came { author }) });
         }
         marks.sort_by_key(|m| (m.made_ms, m.id));
         let symbols = self.symbols_of(marks.iter().map(|m: &MarkDto| &m.shape))?.0;
@@ -349,7 +364,7 @@ impl LibraryService {
             let node: MarkNode = ses_ports::cbor::decode(&copy.payload)?;
             let by = self.graph.as_of(&copy)?.follow(&mark, kinds::MARK_LAST, "person")?;
             let by = by.ok_or_else(|| SesError::Internal(format!("{mark}: a version with no author")))?;
-            out.push(MarkVersion { shape: node.shape(), removed: node.removed, by, at_ms: node.changed_ms });
+            out.push(MarkVersion { shape: node.shape(), removed: node.removed, by, at_ms: node.changed_ms, came: node.came.is_some() });
         }
         Ok(out)
     }
@@ -358,6 +373,11 @@ impl LibraryService {
     pub fn mark_counts(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>) -> SesResult<Vec<(u32, usize)>> {
         let (sheet, _) = self.sheet(p, filing, edition, 1)?;
         self.counts(filing, Some(sheet.edition))
+    }
+
+    /// Pages of an edition anyone ever marked, also where all was removed.
+    pub(super) fn marked_pages(&self, filing: NodeRef, edition: NodeRef) -> SesResult<std::collections::BTreeSet<u32>> {
+        Ok(self.graph.edges_at(&filing, Some(kinds::MARK_ON))?.iter().filter_map(Sheet::of).filter(|s| s.edition == edition).map(|s| s.page).collect())
     }
 
     /// Of every edition when none is named.
