@@ -12,19 +12,41 @@ use crate::Method;
 pub const EXAMPLE_NOTE: &str = "These are the example values every new sheet opens with, not this job's. Type the real sizes and loads; the result is for the example until then.";
 
 /// Whether nobody has typed on this input yet. Left out of the comparison:
-/// what fills by itself (project links, the project's code edition, wood
-/// and starting values) and the
-/// pick a sizing table makes (`choice_fields`).
+/// what fills by itself (project links, the project's code edition and wood)
+/// and the pick a sizing table makes (`choice_fields`).
 pub fn untouched(method: &dyn Method, input: &Value) -> bool {
+    matches_blank(method, input, &[])
+}
+
+/// [`untouched`] for a sheet made in a project, which may have started it
+/// with its own limits, spacings and dead loads ([`Method::start_fields`]).
+/// Those cannot say whether an engineer typed them, so the store does: a
+/// change to one makes the sheet's values its own.
+pub fn untouched_in_project(method: &dyn Method, input: &Value) -> bool {
+    matches_blank(method, input, method.start_fields())
+}
+
+fn matches_blank(method: &dyn Method, input: &Value, more: &[&str]) -> bool {
     let bare = |v: &Value| {
         let mut v = v.clone();
         let own = method.links().iter().map(|l| l.path);
-        for path in own.chain(method.choice_fields().iter().copied()).chain(method.start_fields().iter().copied()).chain(["/asce7", "/wood_from", "/ridge_stock"]) {
+        for path in own.chain(method.choice_fields().iter().copied()).chain(more.iter().copied()).chain(["/asce7", "/wood_from", "/ridge_stock"]) {
             drop_path(&mut v, path);
         }
         v
     };
     same(&bare(&method.blank()), &bare(input))
+}
+
+/// Whether an engineer typed over one of the [`Method::start_fields`]
+/// between `was` and `now`. One a sizing table picks (a stud's spacing) or a
+/// link fills may differ with nobody typing.
+pub fn start_changed(method: &dyn Method, was: &Value, now: &Value) -> bool {
+    let fills = |p: &str| method.choice_fields().contains(&p) || method.links().iter().any(|l| l.path == p);
+    method.start_fields().iter().filter(|p| !fills(p)).any(|p| match (was.pointer(p), now.pointer(p)) {
+        (Some(a), Some(b)) => !same(a, b),
+        _ => false,
+    })
 }
 
 fn drop_path(v: &mut Value, path: &str) {

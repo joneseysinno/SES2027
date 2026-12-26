@@ -203,7 +203,8 @@ pub trait Method: Send + Sync {
     }
 
     /// The fields [`Self::starts_in_project`] writes. A sheet where only
-    /// these differ from [`Self::blank`] is still the example.
+    /// these differ from [`Self::blank`], and nobody typed them, is still
+    /// the example.
     fn start_fields(&self) -> &'static [&'static str] {
         &[]
     }

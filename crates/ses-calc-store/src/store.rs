@@ -602,6 +602,7 @@ impl CalcStore {
             self.snapshot(id, &rec, &mut ops)?;
         }
         rec.title = title;
+        rec.own |= ses_calc::example::start_changed(method.as_ref(), &rec.input, &ev.input);
         rec.input = ev.input.clone();
         rec.exprs = save.exprs;
         rec.starts = unlinked(starts, &links);

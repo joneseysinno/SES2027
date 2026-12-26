@@ -2124,8 +2124,16 @@ fn new_sheets_start_with_the_projects_limits_spacings_and_dead_loads() {
     // Nobody has typed on any of them: each is still marked as the example.
     for id in ["wood.beam", "floor_joist", "wall_stud", "wood.roof_framing", "wood_shearwall"] {
         let method = w.svc.calcs.registry().get(id).unwrap();
-        assert!(ses_calc::example::untouched(method.as_ref(), &make(id, None).input), "{id}");
+        assert!(ses_calc::example::untouched_in_project(method.as_ref(), &make(id, None).input), "{id}");
     }
+
+    // Typing one of the values it started with makes the sheet the job's.
+    let joist = make("floor_joist", None);
+    assert!(!w.svc.get_run(&eng, joist.id).unwrap().own);
+    let mut typed = joist.input.clone();
+    typed["dead_psf"] = 15.0.into();
+    let save = SaveRun { title: joist.title.clone(), input: typed, exprs: Default::default() };
+    assert!(w.svc.update_run(&eng, joist.id, save).unwrap().own);
 
     // A sheet made with its inputs keeps them.
     let typed = serde_json::to_value(ses_wood::beam::WoodBeamInput::default()).unwrap();
