@@ -469,7 +469,7 @@ pub mod spaces {
     // answered (ADR 0203). Allocated.
     pub const LIBRARY_OFFER: SpaceDecl = SpaceDecl::new(92, "library_offer");
 
-    // An engineering symbol someone made (ADR 0206). The screen picks the
+    // An engineering symbol someone made (ADR 0217). The screen picks the
     // random id. `symbol.by` and `symbol.last` (symbol, person), and `symbol.for` (symbol,
     // project) when it is kept for one project. Never deleted: placed
     // symbols name the version they were made from.

@@ -188,7 +188,7 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   version, with who and when.
 * `suites/library/symbols.json` and `src/symbol.rs`: the engineering symbols
   and how one is worked out at a scale
-  ([0206](../decisions/0206-symbols-are-marks-with-values.md)). To add one, add
+  ([0217](../decisions/0217-symbols-are-marks-with-values.md)). To add one, add
   it to the file; to change one, add a version. The tests draw them all.
 * `suites/library/src/server/symbols.rs`: the symbols people make.
   `GET /api/library/projects/{project}/symbols`, `PUT .../symbols/{symbol}`
