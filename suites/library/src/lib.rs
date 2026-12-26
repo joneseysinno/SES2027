@@ -1,8 +1,8 @@
 //! Outside documents, filed onto projects from one library.
 //!
-//! A manufacturer PDF is stored once. Each project that uses it files that
-//! same document (an edge, not a second copy). Tags on the filing and on
-//! the document filter a project's list. The numbers an element is sized
+//! A manufacturer PDF is stored once. Each project that uses it has its own
+//! copy: a filing with its own tags, fixed to one edition of the document.
+//! Tags on the filing and on the document filter a project's list. The numbers an element is sized
 //! from are catalog rows linked to the document; the original file is
 //! opened only when someone asks for it.
 //!
@@ -47,14 +47,22 @@ pub mod keys {
         format!("library/doc/{id}")
     }
 
-    /// The marks on one page of a filing.
-    pub fn marks(filing: impl Display, page: u32) -> String {
-        format!("library/marks/{filing}/{page}")
+    pub fn edition(id: impl Display) -> String {
+        format!("library/edition/{id}")
     }
 
-    /// The scales of one page of a filing.
-    pub fn scales(filing: impl Display, page: u32) -> String {
-        format!("library/scales/{filing}/{page}")
+    pub fn offer(id: impl Display) -> String {
+        format!("library/offer/{id}")
+    }
+
+    /// The marks on one page of an edition, on a filing.
+    pub fn marks(filing: impl Display, edition: impl Display, page: u32) -> String {
+        format!("library/marks/{filing}/{edition}/{page}")
+    }
+
+    /// The scales of one page of an edition, on a filing.
+    pub fn scales(filing: impl Display, edition: impl Display, page: u32) -> String {
+        format!("library/scales/{filing}/{edition}/{page}")
     }
 }
 
@@ -62,7 +70,30 @@ pub mod keys {
 pub mod kinds {
     /// Filing (tail) — project — document.
     pub const FILED: &str = "file.on";
-    /// Document (tail) — blob.
+    /// Filing (tail) — the edition of its document the project is fixed to.
+    pub const FILED_AT: &str = "file.at";
+    /// Edition (tail) — document.
+    pub const EDITION_OF: &str = "edition.of";
+    /// Edition (tail) — blob.
+    pub const EDITION_STORES: &str = "edition.stores";
+    /// Edition (tail) — person who added it.
+    pub const EDITION_BY: &str = "edition.by";
+    /// Edition (tail) — before: the edition it was made from.
+    pub const EDITION_AFTER: &str = "edition.after";
+    /// Edition (tail) — the project it belongs to. Absent on an edition
+    /// everyone who may read the document sees.
+    pub const EDITION_IN: &str = "edition.in";
+    /// Product (tail) — the edition that states it.
+    pub const STATED_AT: &str = "product.at";
+    /// Offer (tail) — person who made it.
+    pub const OFFER_BY: &str = "offer.by";
+    /// Offer (tail) — blob.
+    pub const OFFER_STORES: &str = "offer.stores";
+    /// Offer (tail) — the shared document it is a new edition of, if it is.
+    pub const OFFER_FOR: &str = "offer.for";
+    /// Offer (tail) — the edition it became.
+    pub const OFFER_BECAME: &str = "offer.became";
+    /// Document (tail) — blob. Written before editions (ADR 0203); only read.
     pub const STORES: &str = "doc.stores";
     /// Document (tail) — person who added it.
     pub const ADDED: &str = "doc.added";
@@ -75,7 +106,7 @@ pub mod kinds {
     /// Use (tail) — thing — product. The thing is sized from the product.
     pub const SIZES: &str = "sizing.uses";
 
-    /// Mark (tail) — filing. Attribute `page` is the page it is on.
+    /// Mark (tail) — filing — edition. Attribute `page` is the page it is on.
     pub const MARK_ON: &str = "mark.on";
     /// Mark (tail) — person who drew it.
     pub const MARK_BY: &str = "mark.by";
@@ -89,7 +120,7 @@ pub mod kinds {
     pub const SYMBOL_LAST: &str = "symbol.last";
     /// Symbol (tail) — the one project it is kept for.
     pub const SYMBOL_FOR: &str = "symbol.for";
-    /// A page's scales (tail) — filing. Attribute `page`.
+    /// A page's scales (tail) — filing — edition. Attribute `page`.
     pub const SCALES_ON: &str = "scales.on";
 
     /// `ses_system_store` writes this: thing (tail) — project.

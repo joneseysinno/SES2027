@@ -1,8 +1,10 @@
 # Project files and the document library
 
 Outside documents (a manufacturer PDF, a soils report, a cut sheet) live in
-one library. A project files a document. It does not keep a second copy of
-the bytes. Why: [ADR 0053](../decisions/0053-project-files-and-a-document-library.md).
+one library. A document has editions, and a project's copy is fixed to one of
+them. The bytes are stored once. Why:
+[ADR 0053](../decisions/0053-project-files-and-a-document-library.md) and
+[ADR 0203](../decisions/0203-editions-and-project-copies.md).
 
 The bytes are not in the ledger. They are in a file store beside it:
 [ADR 0198](../decisions/0198-file-bytes-live-beside-the-ledger.md).
@@ -19,11 +21,13 @@ The read port is `ses_ports::CatalogRead`.
 | 55 `library_doc` | title, file name, media type, size, sha256, shared flag, library tags | content address of the sha256 |
 | 56 `library_blob` | sha256, media type, size. A record from before the file store holds the bytes until `files move` has run | content address of the sha256. Never list this space; open it by id |
 | 57 `library_filing` | this project's tags and note | content address of (project, document) |
-| 58 `catalog_product` | designation, page | content address of (document, designation) |
+| 58 `catalog_product` | designation, page | content address of (edition, designation); of the document instead when it is from before editions |
 | 59 `catalog_value` | name, amount, unit | content address of (product, name) |
 | 60 `catalog_use` | the choice | content address of the thing |
+| 89 `library_edition` | number, name, issue date, file name, media type, size, sha256 | content address of (document, the project that made it if one did, sha256) |
 | 90 `sheet_mark` | one mark: kind, points, words, color, width, removed | picked at random by the screen |
-| 91 `sheet_scales` | the scaled areas of one page | content address of (filing, page) |
+| 91 `sheet_scales` | the scaled areas of one page | content address of (filing, edition, page) |
+| 92 `library_offer` | a file offered to the shared library, and the answer | allocated |
 | 94 `sheet_symbol` | a symbol someone made: its definition, who it is for, retired | picked at random by the screen |
 
 Edges, all written by this suite:
@@ -31,39 +35,56 @@ Edges, all written by this suite:
 | Kind | Roles | Meaning |
 | --- | --- | --- |
 | `file.on` | filing, project, doc | this project files this document |
-| `doc.stores` | doc, blob | where the bytes are |
+| `file.at` | filing, edition | the edition the project is fixed to |
+| `edition.of` | edition, doc | whose edition it is |
+| `edition.stores` | edition, blob | where the bytes are |
+| `edition.by` | edition, person | who added it |
+| `edition.after` | edition, before | the edition it was made from |
+| `edition.in` | edition, project | only this project has it. Absent on the document's own editions |
+| `doc.stores` | doc, blob | from before editions; no longer written |
 | `doc.added` | doc, person | who added it |
 | `product.from` | product, doc | the document that states the product |
+| `product.at` | product, edition | the edition that states it |
 | `product.is` | product, kind (attr `path`) | the kind, when it is one |
 | `value.of` | value, product | one published number |
-| `mark.on` | mark, filing (attr `page`) | the page a mark is on |
+| `mark.on` | mark, filing, edition (attr `page`) | the page a mark is on |
 | `mark.by` | mark, person | who drew it |
 | `mark.last` | mark, person | who stored its current version |
-| `scales.on` | scales, filing (attr `page`) | the page the scales are for |
+| `scales.on` | scales, filing, edition (attr `page`) | the page the scales are for |
 | `symbol.by` | symbol, person | who made it |
 | `symbol.last` | symbol, person | who saved its current version |
 | `symbol.for` | symbol, project | the project it is kept for, when it is for one |
 | `sizing.uses` | use, thing, product | this thing is sized from this product |
+| `offer.by`, `offer.stores` | offer, person or blob | who offered it, and its bytes |
+| `offer.for` | offer, doc | the shared document it is an edition of |
+| `offer.became` | offer, edition | what it became when accepted |
 
 `system.has` (thing, project) is how a sizing choice finds its project. The
 library does not write it.
 
-Do not `alloc_node` in these spaces. Ids are content addresses, so filing
-the same document twice is the same node and uploading the same bytes twice
-is the same document.
+Do not `alloc_node` in these spaces, except for offers. Ids are content
+addresses, so filing the same document twice is the same node, and uploading
+the same bytes twice to one project is the same document. The file fields of
+space 55 are the first edition's; ask the editions which file a document is now.
 
 ## Rules
 
 * A file is of any kind, at most 1 GB, and not empty. The bytes are written once. A
-  later upload of the same sha256 leaves the blob and the document as they
-  are, then files the document on the project.
+  project that uploads a file the shared library has gets a copy of that
+  edition. A file only another project has becomes a document of its own.
 * A private document is readable by an admin, by the person who added it,
   and by anyone who can read a project that files it. Anyone else hears
-  that it does not exist. Uploading those same bytes answers that the file
-  is already stored and should be shared, without naming the project.
-* Shared means any project may file it. An engineer, drafter, or admin may
-  add a shared document from the Library page. Marking a document shared,
-  or taking that back, is an edit of the document.
+  that it does not exist.
+* Shared means any project may copy it. Library keepers
+  (`Principal::keeps_library`) add shared documents and editions of them, edit
+  them and their products, and share a private document or take that back.
+  Everyone else offers, and a keeper answers.
+* A project's copy stays at its edition until someone on the project takes
+  another (`PUT /files/{id}/edition`). `ProjectFile::newer` is the latest one
+  when it came later.
+* A file saved on a project (`POST /files/{id}/editions?from=`) is the next
+  edition of a private document, and the project's own edition of a shared one.
+  When the copy has moved on since `from`, both are kept and it stays put.
 * A member of a project may file, retag, note, and remove a filing. Removing
   a filing leaves the document and its products. An accountant who can see
   every project can read the list and cannot change it.
@@ -73,16 +94,16 @@ is the same document.
 * A product's kind, when set, must be a kind already in the library
   (`member/joist`). The path is an attribute of `product.is`; the edge is
   the reference. A quantity stores the amount as text (`9.50` stays `9.50`).
-* A PDF is shown in tiles: `GET /api/library/docs/{id}/sheets` gives the page
+* A PDF is shown in tiles: `GET /api/library/editions/{id}/sheets` gives the page
   sizes and `.../sheets/{page}/{level}/{x}/{y}` one PNG
   ([ADR 0195](../decisions/0195-sheets-are-served-in-tiles.md)).
 * Incomplete is allowed: a product may have no page and no quantities yet.
   A missing designation, a quantity without a number, or a kind that is not
   in the library is refused.
-* Sizing reads `CatalogRead::products_for` (products on documents this
-  project has filed) and `CatalogRead::sizing_of` (the product chosen for a
+* Sizing reads `CatalogRead::products_for` (products of the editions
+  this project is at) and `CatalogRead::sizing_of` (the product chosen for a
   thing). The port does not check who is asking; the HTTP routes do.
-  Opening the original is `GET /api/library/docs/{id}/file`.
+  Opening the original is `GET /api/library/editions/{id}/file`.
 * Opening a file that would run (`.exe`, `.bat`, a script) shows its folder
   instead. A copy saved to Documents never replaces one that differs: it
   becomes `name (2)`.
@@ -111,11 +132,13 @@ is the same document.
 | `GET /transfers/{id}` | how much is `held`: where to go on after a lost connection |
 | `DELETE /transfers/{id}` | drops it |
 | `POST /uploads?transfer={id}`, `POST /projects/{id}/uploads?transfer={id}` | makes the document from it. Without `transfer` the body is the file, up to 64 MB |
-| `GET /docs/{id}/file` | the file, or the part in a `Range` header. `ETag` is its sha256 |
+| `POST /docs/{id}/editions`, `POST /files/{id}/editions`, `POST /offers`, each with `?transfer={id}` | makes an edition for everyone, one for a project, or an offer from it |
+| `POST /projects/{id}/copies` `{"docs": [..]}` | copies library documents to a project, all or none |
+| `GET /editions/{id}/file` | the file, or the part in a `Range` header. `ETag` is its sha256. Under `/docs/{id}` it is the latest edition |
 
 A reader in the same process uses `ses_ports::ProjectFiles`: `about` for name,
-type and size, `part` for bytes from anywhere in the file. ses-pdf is meant to
-read this way.
+type and size, `part` for bytes from anywhere in the file. Both take the
+edition that `keep` answered. ses-pdf is meant to read this way.
 
 Drawing sets still read a whole PDF in memory, so they stop at 64 MB. When the
 project's files do not keep one, the set says so and the activity says why.
@@ -141,8 +164,10 @@ file and the recovery code are not in it.
 ## Screens
 
 Saving a filing's tags and note, and a document's title, tags, and shared
-flag, goes through `ses_ui::Doc`. The keys are `library/filing/{id}` and
-`library/doc/{id}`. Adding a file, filing an existing one, and adding or
+flag, goes through `ses_ui::Doc`. So do an
+edition's name and date. The keys are `library/filing/{id}`,
+`library/doc/{id}` and `library/edition/{id}`. Adding a file, copying from the
+library, taking an edition, offering, answering, and adding or
 removing a product are buttons (`Action::run`).
 
 The project's Files page is `/projects/{id}/files`. The office catalog is
@@ -157,7 +182,9 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   how changes on their way lie over stored marks. Shared by server and screen.
 * `suites/library/src/server/markup.rs`: who may draw, and the records.
   `GET|POST /api/library/files/{filing}/marks/{page}`; a POST is a list of
-  changes, each answered on its own. `GET .../{mark}/history` is every
+  changes, each answered on its own. `?edition=` says which edition the
+  screen has open; without it, the one the project is at.
+  `GET .../{mark}/history` is every
   version, with who and when.
 * `suites/library/symbols.json` and `src/symbol.rs`: the engineering symbols
   and how one is worked out at a scale
@@ -177,8 +204,8 @@ The project's Files page is `/projects/{id}/files`. The office catalog is
   router.
 * `suites/library-ui/assets/sheet.js`: tiles, pan and zoom, the pointer.
   `sheet.rs` decides what a stroke becomes.
-* The scales of a page are a `ses_ui::Doc`, `library/scales/{filing}/{page}`.
-  The marks are read as `library/marks/{filing}/{page}` and never saved
+* The scales of a page are a `ses_ui::Doc`, `library/scales/{filing}/{edition}/{page}`.
+  The marks are read as `library/marks/{filing}/{edition}/{page}` and never saved
   through it.
 
 ## What is next

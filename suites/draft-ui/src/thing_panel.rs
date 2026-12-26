@@ -396,8 +396,8 @@ pub fn ThingPanel(
                     let send_one = send.clone();
                     let reset = send.clone();
                     let reset_name = name.clone();
-                    let label = if roof { roof_label(&name, shed) } else { None }.unwrap_or(&v.name).to_string();
-                    let ways = if roof && name == ses_system::ALONG { ways(shed) } else { Vec::new() };
+                    let label = if roof { roof_label(&name, shed) } else { (name == ses_system::ALONG).then_some("Joists run") }.unwrap_or(&v.name).to_string();
+                    let ways = if name == ses_system::ALONG { ways(shed) } else { Vec::new() };
                     let way = v.text.clone();
                     rsx! {
                         div { key: "{name}", class: "dw3-row", title: "{from}",

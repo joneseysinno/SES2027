@@ -38,7 +38,7 @@ use ses_system::{
     ThingId, Type, Use, ValueOf, kind_node, values_in, values_of,
 };
 
-use crate::Store;
+use crate::{Saved, Store};
 use ses_units::Length;
 
 use crate::types::{load_type, save_type, type_node};
@@ -699,6 +699,48 @@ pub(crate) fn of_edge(thing: NodeRef, proto: &ProtoRef, version: u64) -> Edge {
     }
 }
 
+/// Save `model`, where some things are new copies of saved ones: each is
+/// made from the same prototype, at the same version, with the same values
+/// set. `copies`: a copy's id in `model`, and what it is a copy of. Answers
+/// what was saved and each copy's node, in that order.
+#[allow(clippy::too_many_arguments)]
+pub fn save_copies(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    saved: &Saved,
+    model: &ses_system::Model,
+    copies: &[(ThingId, NodeRef)],
+) -> SesResult<(Saved, Vec<NodeRef>)> {
+    graph.declare(SPACES)?;
+    let mut from = Vec::new();
+    for (_, of) in copies {
+        from.push((made_from(graph, *of)?, overrides(graph, *of)?));
+    }
+    let mut nodes = Vec::new();
+    let done = store.save_then(who, project, saved.revision, saved.root.as_ref(), model, &saved.flows, |ids| {
+        let mut ops = Vec::new();
+        for ((key, _), (made, set)) in copies.iter().zip(&from) {
+            let node = *ids.get(key).ok_or_else(|| invalid(format!("{key} was not saved")))?;
+            nodes.push(node);
+            ops.extend(made.iter().map(|m| Op::LinkAs(of_edge(node, &m.proto, m.pinned))));
+            for (name, text) in set {
+                ops.extend(set_value(node, name, text)?);
+            }
+        }
+        Ok(ops)
+    })?;
+    Ok((done, nodes))
+}
+
+/// The ops that set value `name` on the thing at `node`.
+fn set_value(node: NodeRef, name: &str, text: &str) -> SesResult<[Op; 2]> {
+    let v = value_node(node, name);
+    let e = edge(kinds::VALUE_ON, vec![Endpoint::new("value", v), Endpoint::new("thing", node)], &[("name", name.to_string())]);
+    Ok([Op::put_cbor(v, &ValueRec { name: name.to_string(), text: text.to_string() })?, Op::LinkAs(e)])
+}
+
 /// The values set on thing `thing` (its overrides), by name.
 pub fn overrides(graph: &dyn Graph, thing: NodeRef) -> SesResult<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
@@ -804,37 +846,29 @@ pub fn set_values(
     let made = made_from(graph, node)?
         .ok_or_else(|| invalid(format!("{thing} is not made from a prototype")))?;
     let r = load_protos(graph)?.resolve(&made.proto).map_err(invalid)?;
+    store.commit(who, project, base, value_ops(graph, node, &made.proto, &r, set)?)
+}
+
+/// What writes `set` on thing `node`, made from `proto` (resolved to `r`).
+fn value_ops(graph: &dyn Graph, node: NodeRef, proto: &ProtoRef, r: &ses_system::Resolved, set: &[(String, Option<String>)]) -> SesResult<Vec<Op>> {
     let mut ops = Vec::new();
     for (name, text) in set {
         if r.param(name).is_none() {
-            return Err(invalid(format!("{} has no value {name}", made.proto)));
+            return Err(invalid(format!("{} has no value {name}", proto)));
         }
-        let v = value_node(node, name);
-        let e = edge(
-            kinds::VALUE_ON,
-            vec![Endpoint::new("value", v), Endpoint::new("thing", node)],
-            &[("name", name.clone())],
-        );
         match text {
-            Some(text) => {
-                ops.push(Op::put_cbor(
-                    v,
-                    &ValueRec {
-                        name: name.clone(),
-                        text: text.clone(),
-                    },
-                )?);
-                ops.push(Op::LinkAs(e));
-            }
+            Some(text) => ops.extend(set_value(node, name, text)?),
             None => {
+                let v = value_node(node, name);
                 if graph.get(&v)?.is_some() {
+                    let e = edge(kinds::VALUE_ON, vec![Endpoint::new("value", v), Endpoint::new("thing", node)], &[("name", name.clone())]);
                     ops.push(Op::Unlink(e.id));
                     ops.push(Op::Delete { node: v });
                 }
             }
         }
     }
-    store.commit(who, project, base, ops)
+    Ok(ops)
 }
 
 /// A thing whose prototype has changed since it was pinned.
@@ -1441,20 +1475,10 @@ pub fn fit(
         .iter_mut()
         .find(|t| &t.id == thing)
         .ok_or_else(|| invalid(format!("{thing} is not in this system")))?;
-    let opening = match made_from(graph, node)? {
-        Some(m) if load_protos(graph)?.resolve(&m.proto).map_err(invalid)?.draw_by.as_deref() == Some(OPENING) => Some(m.proto),
-        _ => None,
-    };
     let was = t.clone();
-    if let Some(of) = opening {
-        // Its width and height lie in the host's face, hung from the head.
-        let (w, h) = (length_value(&vals, "width", &of)?, length_value(&vals, "height", &of)?);
-        t.body = t.body.resized(0, w).and_then(|b| b.resized(1, h)).map_err(invalid)?;
-        if let Some(p) = t.place.as_mut() {
-            p.at[1] = sill_of(&vals)? + h;
-        }
-    } else {
-        t.body = fitted_body(&t.body, &vals)?;
+    match made_from(graph, node)? {
+        Some(m) => fit_to(t, &m.proto, &load_protos(graph)?.resolve(&m.proto).map_err(invalid)?, &vals)?,
+        None => t.body = fitted_body(&t.body, &vals)?,
     }
     if *t == was {
         return Ok(saved.revision);
@@ -1462,6 +1486,68 @@ pub fn fit(
     Ok(store
         .save(who, project, base, saved.root.as_ref(), &model, &saved.flows)?
         .revision)
+}
+
+/// Fit `t`, made from `proto` (resolved to `r`), to its values.
+fn fit_to(t: &mut Thing, proto: &ProtoRef, r: &ses_system::Resolved, vals: &[ValueOf]) -> SesResult<()> {
+    if r.draw_by.as_deref() == Some(OPENING) {
+        // Its width and height lie in the host's face, hung from the head.
+        let (w, h) = (length_value(vals, "width", proto)?, length_value(vals, "height", proto)?);
+        t.body = t.body.resized(0, w).and_then(|b| b.resized(1, h)).map_err(invalid)?;
+        if let Some(p) = t.place.as_mut() {
+            p.at[1] = sill_of(vals)? + h;
+        }
+    } else {
+        t.body = fitted_body(&t.body, vals)?;
+    }
+    Ok(())
+}
+
+/// A thing, and the values to set (or clear) on it.
+pub type Changes = (ThingId, Vec<(String, Option<String>)>);
+
+/// [`set_values_and_fit`] for several things in one write: every one is
+/// worked out first, so either all of them change or none does, and the
+/// error names the one that could not.
+pub fn set_many_and_fit(store: &Store<'_>, graph: &dyn Graph, who: &Principal, project: NodeRef, base: u64, changes: &[Changes]) -> SesResult<u64> {
+    graph.declare(SPACES)?;
+    let _lock = graph.command();
+    let protos = load_protos(graph)?;
+    let saved = store.load(who, project)?;
+    let mut model = saved.model.clone();
+    let mut ops = Vec::new();
+    for (thing, set) in changes {
+        let node = node_of(thing)?;
+        let t = model
+            .things
+            .iter_mut()
+            .find(|t| t.id == *thing)
+            .ok_or_else(|| invalid(format!("{thing} is not in this system")))?;
+        let name = t.name.clone();
+        let mut one = || -> SesResult<Vec<Op>> {
+            let made = made_from(graph, node)?.ok_or_else(|| invalid("it is not made from a prototype"))?;
+            let r = protos.resolve(&made.proto).map_err(invalid)?;
+            let ops = value_ops(graph, node, &made.proto, &r, set)?;
+            let mut own = overrides(graph, node)?;
+            for (name, text) in set {
+                match text {
+                    Some(text) => own.insert(name.clone(), text.clone()),
+                    None => own.remove(name),
+                };
+            }
+            let vals = values_in(&r, &own, Some(t.body.sizes()));
+            fit_to(t, &made.proto, &r, &vals)?;
+            Ok(ops)
+        };
+        ops.extend(one().map_err(|e| match e {
+            SesError::Invalid(why) => invalid(format!("{name}: {why}")),
+            e => e,
+        })?);
+    }
+    if model == saved.model {
+        return store.commit(who, project, base, ops);
+    }
+    Ok(store.save_then(who, project, base, saved.root.as_ref(), &model, &saved.flows, |_| Ok(ops))?.revision)
 }
 
 /// Make `thing` from another prototype (ADR 0093): the new one's kind

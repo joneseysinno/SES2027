@@ -24,6 +24,8 @@ Decision:
 * **Following is the follower's choice.** "Ask everyone to follow me" only
   offers. Moving the sheet yourself stops it. A follower's own view is not
   sent, or two people following each other would zoom out without end.
+* **A room is one edition of a file** (0203). People with another edition open
+  look at other sheets, so they are not shown to each other.
 * Who may read the project may see who is there. Only who may work on it is
   shown drawing.
 

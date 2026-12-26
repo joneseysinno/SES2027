@@ -1,4 +1,7 @@
 //! Marks on a filed PDF: who may draw, and one record a mark (ADR 0199).
+//!
+//! A sheet is a filing, an edition and a page. The marks and scales of one
+//! edition do not show on another, whose sheets may differ (ADR 0203).
 
 use std::collections::BTreeMap;
 
@@ -108,14 +111,51 @@ impl MarkNode {
     }
 }
 
-fn scales_id(filing: NodeRef, page: u32) -> NodeRef {
-    NodeRef::new(spaces::SHEET_SCALES.id, content_id(&format!("library.scales/v1/{filing}/{page}")))
+/// One page of one edition of a filing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sheet {
+    filing: NodeRef,
+    edition: NodeRef,
+    page: u32,
 }
 
-/// The marks of a page, removed ones too.
-fn marks_on(g: &dyn Graph, filing: NodeRef, page: u32) -> GraphResult<Vec<NodeRef>> {
-    let page = page.to_string();
-    Ok(g.edges_at(&filing, Some(kinds::MARK_ON))?.iter().filter(|e| e.attr(PAGE) == Some(&page)).filter_map(|e| e.role("mark")).collect())
+impl Sheet {
+    fn of(edge: &Edge) -> Option<Self> {
+        Some(Self { filing: edge.role("filing")?, edition: edge.role("edition")?, page: edge.attr(PAGE)?.parse().ok()? })
+    }
+
+    /// What says that `node` belongs to this sheet.
+    fn edge(&self, kind: &str, role: &str, node: NodeRef) -> Edge {
+        store::edge_attr(kind, &[(role, node), ("filing", self.filing), ("edition", self.edition)], PAGE, &self.page.to_string())
+    }
+
+    /// The nodes that belong to it. Of marks, the removed ones too.
+    fn nodes(&self, g: &dyn Graph, kind: &str, role: &str) -> GraphResult<Vec<NodeRef>> {
+        Ok(g.edges_at(&self.filing, Some(kind))?.iter().filter(|e| Self::of(e) == Some(*self)).filter_map(|e| e.role(role)).collect())
+    }
+
+    fn marks(&self, g: &dyn Graph) -> GraphResult<Vec<NodeRef>> {
+        self.nodes(g, kinds::MARK_ON, "mark")
+    }
+
+    /// Scales from before editions keep the id they had.
+    fn scales(&self, g: &dyn Graph) -> GraphResult<NodeRef> {
+        let Self { filing, edition, page } = self;
+        let have = self.nodes(g, kinds::SCALES_ON, "scales")?.first().copied();
+        Ok(have.unwrap_or_else(|| NodeRef::new(spaces::SHEET_SCALES.id, content_id(&format!("library.scales/v2/{filing}/{edition}/{page}")))))
+    }
+}
+
+/// Put the marks and scales a filing has from before editions on its first.
+pub(super) fn adopt(g: &dyn Graph, filing: NodeRef, edition: NodeRef) -> GraphResult<Vec<Op>> {
+    let mut ops = Vec::new();
+    for (kind, role) in [(kinds::MARK_ON, "mark"), (kinds::SCALES_ON, "scales")] {
+        for old in g.edges_at(&filing, Some(kind))? {
+            let (Some(node), Some(page)) = (old.role(role), old.attr(PAGE).and_then(|p| p.parse().ok())) else { continue };
+            ops.extend([Op::Unlink(old.id), Op::LinkAs(Sheet { filing, edition, page }.edge(kind, role, node))]);
+        }
+    }
+    Ok(ops)
 }
 
 /// Every store of a mark adds one to its version and none is ever deleted,
@@ -124,22 +164,21 @@ fn page_revision(g: &dyn Graph, marks: &[NodeRef]) -> GraphResult<u64> {
     marks.iter().map(|m| g.version(m)).sum()
 }
 
-fn placed(g: &dyn Graph, node: &NodeRef, kind: &str) -> GraphResult<Option<(NodeRef, u32)>> {
-    let edges = g.edges_at(node, Some(kind))?;
-    Ok(edges.iter().find_map(|e: &Edge| Some((e.role("filing")?, e.attr(PAGE)?.parse().ok()?))))
+fn placed(g: &dyn Graph, node: &NodeRef, kind: &str) -> GraphResult<Option<Sheet>> {
+    Ok(g.edges_at(node, Some(kind))?.iter().find_map(Sheet::of))
 }
 
 pub(super) fn register_documents(docs: &ses_ports::Documents) {
     docs.register(spaces::SHEET_MARK, |g, mark, _| {
-        let Some((filing, page)) = placed(g, mark, kinds::MARK_ON)? else { return Ok(vec![]) };
-        let Some(project) = g.follow(&filing, kinds::FILED, "project")? else { return Ok(vec![]) };
-        let revision = page_revision(g, &marks_on(g, filing, page)?)?;
-        Ok(vec![ses_ports::Doc::project(project, crate::keys::marks(filing, page), revision)])
+        let Some(sheet) = placed(g, mark, kinds::MARK_ON)? else { return Ok(vec![]) };
+        let Some(project) = g.follow(&sheet.filing, kinds::FILED, "project")? else { return Ok(vec![]) };
+        let revision = page_revision(g, &sheet.marks(g)?)?;
+        Ok(vec![ses_ports::Doc::project(project, crate::keys::marks(sheet.filing, sheet.edition, sheet.page), revision)])
     });
     docs.register(spaces::SHEET_SCALES, |g, node, _| {
-        let Some((filing, page)) = placed(g, node, kinds::SCALES_ON)? else { return Ok(vec![]) };
-        let Some(project) = g.follow(&filing, kinds::FILED, "project")? else { return Ok(vec![]) };
-        Ok(vec![ses_ports::Doc::project(project, crate::keys::scales(filing, page), g.version(node)?)])
+        let Some(sheet) = placed(g, node, kinds::SCALES_ON)? else { return Ok(vec![]) };
+        let Some(project) = g.follow(&sheet.filing, kinds::FILED, "project")? else { return Ok(vec![]) };
+        Ok(vec![ses_ports::Doc::project(project, crate::keys::scales(sheet.filing, sheet.edition, sheet.page), g.version(node)?)])
     });
 }
 
@@ -192,18 +231,30 @@ impl LibraryService {
         Ok(self.read_project(p, project)?.work)
     }
 
-    fn must_draw(&self, p: &Principal, filing: NodeRef, page: u32) -> SesResult<()> {
-        if self.may_draw(p, filing, page)? {
-            Ok(())
+    /// The sheet that was asked for, of the edition the project is at when
+    /// none is named, and whether the caller may draw on it.
+    fn sheet(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32) -> SesResult<(Sheet, bool)> {
+        let work = self.may_draw(p, filing, page)?;
+        let edition = match edition {
+            Some(id) => self.edition_on(filing, id)?.id,
+            None => self.filed_edition(filing)?.id,
+        };
+        Ok((Sheet { filing, edition, page }, work))
+    }
+
+    fn must_draw(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32) -> SesResult<Sheet> {
+        let (sheet, work) = self.sheet(p, filing, edition, page)?;
+        if work {
+            Ok(sheet)
         } else {
             Err(SesError::Forbidden("Only members of this project can mark its sheets".into()))
         }
     }
 
-    pub fn marks(&self, p: &Principal, filing: NodeRef, page: u32) -> SesResult<PageMarks> {
-        let can_work = self.may_draw(p, filing, page)?;
+    pub fn marks(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32) -> SesResult<PageMarks> {
+        let (sheet, can_work) = self.sheet(p, filing, edition, page)?;
         let g = self.graph.pinned()?;
-        let ids = marks_on(g.as_ref(), filing, page)?;
+        let ids = sheet.marks(g.as_ref())?;
         let mut marks = Vec::new();
         for (id, bytes) in ids.iter().zip(g.get_many(&ids)?) {
             let Some(bytes) = bytes else { continue };
@@ -220,15 +271,15 @@ impl LibraryService {
     /// Take a list of changes, in order. One that is refused does not hold
     /// up the others, and a change sent again after a lost answer changes
     /// nothing more.
-    pub fn change_marks(&self, p: &Principal, filing: NodeRef, page: u32, changes: &[Change]) -> SesResult<Changed> {
-        self.must_draw(p, filing, page)?;
+    pub fn change_marks(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32, changes: &[Change]) -> SesResult<Changed> {
+        let sheet = self.must_draw(p, filing, edition, page)?;
         if changes.len() > MAX_CHANGES {
             return Err(SesError::Invalid(format!("At most {MAX_CHANGES} changes at a time")));
         }
         let _lock = self.graph.command();
         let mut refused = Vec::with_capacity(changes.len());
         for c in changes {
-            refused.push(match self.change_mark(p, filing, page, c) {
+            refused.push(match self.change_mark(p, sheet, c) {
                 Ok(()) => None,
                 // The ledger could not write: nothing wrong with the change,
                 // so the sender keeps it and tries again.
@@ -236,16 +287,16 @@ impl LibraryService {
                 Err(e) => Some(e.to_string()),
             });
         }
-        let ids = marks_on(self.graph.as_ref(), filing, page)?;
+        let ids = sheet.marks(self.graph.as_ref())?;
         Ok(Changed { revision: page_revision(self.graph.as_ref(), &ids)?, refused })
     }
 
-    fn change_mark(&self, p: &Principal, filing: NodeRef, page: u32, c: &Change) -> SesResult<()> {
+    fn change_mark(&self, p: &Principal, sheet: Sheet, c: &Change) -> SesResult<()> {
         if c.mark.space != spaces::SHEET_MARK.id {
             return Err(SesError::Invalid("That is not a mark".into()));
         }
         let stored: Option<MarkNode> = self.graph.get_record(&c.mark)?;
-        let here = stored.is_some() && placed(self.graph.as_ref(), &c.mark, kinds::MARK_ON)? == Some((filing, page));
+        let here = stored.is_some() && placed(self.graph.as_ref(), &c.mark, kinds::MARK_ON)? == Some(sheet);
         if let What::Add(shape) = &c.what {
             let author = self.graph.follow(&c.mark, kinds::MARK_BY, "person")?;
             return match stored {
@@ -253,7 +304,7 @@ impl LibraryService {
                 Some(_) => Err(SesError::Conflict("Another mark has that id".into())),
                 None => {
                     check(shape, &self.symbols_of([shape])?).map_err(SesError::Invalid)?;
-                    let on = store::edge_attr(kinds::MARK_ON, &[("mark", c.mark), ("filing", filing)], PAGE, &page.to_string());
+                    let on = sheet.edge(kinds::MARK_ON, "mark", c.mark);
                     let by = store::edge(kinds::MARK_BY, &[("mark", c.mark), ("person", p.person)]);
                     let last = store::edge(kinds::MARK_LAST, &[("mark", c.mark), ("person", p.person)]);
                     self.graph.apply(vec![Op::put_record(c.mark, &MarkNode::of(shape, now_ms()))?, Op::LinkAs(on), Op::LinkAs(by), Op::LinkAs(last)])?;
@@ -289,7 +340,8 @@ impl LibraryService {
     /// Every version of a mark, oldest first.
     pub fn mark_history(&self, p: &Principal, filing: NodeRef, page: u32, mark: NodeRef) -> SesResult<Vec<MarkVersion>> {
         self.may_draw(p, filing, page)?;
-        if mark.space != spaces::SHEET_MARK.id || placed(self.graph.as_ref(), &mark, kinds::MARK_ON)? != Some((filing, page)) {
+        let on = placed(self.graph.as_ref(), &mark, kinds::MARK_ON)?;
+        if mark.space != spaces::SHEET_MARK.id || on.map(|s| (s.filing, s.page)) != Some((filing, page)) {
             return Err(SesError::NotFound("That mark is not on this sheet".into()));
         }
         let mut out = Vec::new();
@@ -302,18 +354,21 @@ impl LibraryService {
         Ok(out)
     }
 
-    /// Pages with marks, and how many each has.
-    pub fn mark_counts(&self, p: &Principal, filing: NodeRef) -> SesResult<Vec<(u32, usize)>> {
-        self.may_draw(p, filing, 1)?;
-        self.counts(filing)
+    /// Pages of an edition with marks, and how many each has.
+    pub fn mark_counts(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>) -> SesResult<Vec<(u32, usize)>> {
+        let (sheet, _) = self.sheet(p, filing, edition, 1)?;
+        self.counts(filing, Some(sheet.edition))
     }
 
-    fn counts(&self, filing: NodeRef) -> SesResult<Vec<(u32, usize)>> {
+    /// Of every edition when none is named.
+    fn counts(&self, filing: NodeRef, edition: Option<NodeRef>) -> SesResult<Vec<(u32, usize)>> {
         let on: Vec<(NodeRef, u32)> = self
             .graph
             .edges_at(&filing, Some(kinds::MARK_ON))?
             .iter()
-            .filter_map(|e| Some((e.role("mark")?, e.attr(PAGE)?.parse().ok()?)))
+            .filter_map(|e| Some((e.role("mark")?, Sheet::of(e)?)))
+            .filter(|(_, on)| edition.is_none_or(|id| id == on.edition))
+            .map(|(mark, on)| (mark, on.page))
             .collect();
         let ids: Vec<NodeRef> = on.iter().map(|(m, _)| *m).collect();
         let mut counts = BTreeMap::new();
@@ -329,12 +384,12 @@ impl LibraryService {
 
     /// Whether anyone's marks would lose their sheet with this filing.
     pub(super) fn has_marks(&self, filing: NodeRef) -> SesResult<bool> {
-        Ok(!self.counts(filing)?.is_empty())
+        Ok(!self.counts(filing, None)?.is_empty())
     }
 
-    pub fn scales(&self, p: &Principal, filing: NodeRef, page: u32) -> SesResult<ScalesDto> {
-        self.may_draw(p, filing, page)?;
-        let stored = self.graph.get_record_versioned::<ScalesNode>(&scales_id(filing, page))?;
+    pub fn scales(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32) -> SesResult<ScalesDto> {
+        let (sheet, _) = self.sheet(p, filing, edition, page)?;
+        let stored = self.graph.get_record_versioned::<ScalesNode>(&sheet.scales(self.graph.as_ref())?)?;
         let (views, version) = stored.map_or((vec![], 0), |(n, v)| (n.views, v));
         let views = views
             .into_iter()
@@ -343,8 +398,8 @@ impl LibraryService {
         Ok(ScalesDto { version, scales: SheetScales { views } })
     }
 
-    pub fn save_scales(&self, p: &Principal, filing: NodeRef, page: u32, version: u64, new: &SheetScales) -> SesResult<ScalesDto> {
-        self.must_draw(p, filing, page)?;
+    pub fn save_scales(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32, version: u64, new: &SheetScales) -> SesResult<ScalesDto> {
+        let sheet = self.must_draw(p, filing, edition, page)?;
         if new.views.len() > MAX_VIEWS {
             return Err(SesError::Invalid(format!("A sheet can have at most {MAX_VIEWS} views")));
         }
@@ -359,20 +414,20 @@ impl LibraryService {
             }
             views.push(ViewPart { name: v.name.trim().chars().take(80).collect(), rect: r.to_vec(), ft_per_in: v.ft_per_in });
         }
-        let node = scales_id(filing, page);
+        let node = sheet.scales(self.graph.as_ref())?;
         self.graph.apply(vec![
             Op::Expect { node, version },
             Op::put_record(node, &ScalesNode { views })?,
-            Op::LinkAs(store::edge_attr(kinds::SCALES_ON, &[("scales", node), ("filing", filing)], PAGE, &page.to_string())),
+            Op::LinkAs(sheet.edge(kinds::SCALES_ON, "scales", node)),
         ])?;
-        self.scales(p, filing, page)
+        self.scales(p, filing, Some(sheet.edition), page)
     }
 
     /// The scales written on a page, feet to the inch, each once.
-    pub fn written_scales(&self, p: &Principal, filing: NodeRef, page: u32) -> SesResult<Vec<f64>> {
-        self.may_draw(p, filing, page)?;
-        let doc = self.graph.follow(&filing, kinds::FILED, "doc")?.ok_or_else(|| SesError::NotFound("No such document".into()))?;
-        let sheet = ses_plan_read::read_page(&self.blob_bytes(self.blob_of(doc)?)?, page).map_err(SesError::Invalid)?;
+    pub fn written_scales(&self, p: &Principal, filing: NodeRef, edition: Option<NodeRef>, page: u32) -> SesResult<Vec<f64>> {
+        let (sheet, _) = self.sheet(p, filing, edition, page)?;
+        let blob = self.blob_for(p, sheet.edition)?;
+        let sheet = ses_plan_read::read_page(&self.blob_bytes(blob)?, page).map_err(SesError::Invalid)?;
         let mut out: Vec<f64> = sheet.texts.iter().filter_map(|t| ses_plan_read::parse_scale(&t.text)).map(|ft_per_pt| ft_per_pt * 72.0).collect();
         out.retain(|s| s.is_finite() && *s > 0.0);
         out.sort_by(f64::total_cmp);

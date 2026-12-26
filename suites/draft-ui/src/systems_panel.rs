@@ -221,10 +221,21 @@ pub fn SystemsPanel(
 
 /// Rename a system someone named or an assembly, or take it away.
 #[component]
-pub fn NamedPanel(project: String, id: String, name: String, revision: u64, what: &'static str, on_changed: EventHandler<()>) -> Element {
+pub fn NamedPanel(
+    project: String,
+    id: String,
+    name: String,
+    revision: u64,
+    what: &'static str,
+    /// A system: what it takes in by itself (ADR 0207).
+    #[props(default)]
+    takes: Option<Vec<String>>,
+    on_changed: EventHandler<()>,
+) -> Element {
     let api = use_api();
     let action = use_action();
     let was = name.clone();
+    let (takes_project, takes_id) = (project.clone(), id.clone());
     let mut typed = use_signal(|| name);
     let change = use_callback(move |to: Option<String>| {
         let Ok(pid) = project.parse::<NodeRef>() else { return };
@@ -235,12 +246,37 @@ pub fn NamedPanel(project: String, id: String, name: String, revision: u64, what
             Ok(())
         });
     });
+    let (api, project, id) = (use_api(), takes_project, takes_id);
+    let take = use_callback(move |any_size: Option<bool>| {
+        let Ok(pid) = project.parse::<NodeRef>() else { return };
+        let (api, id) = (api.clone(), id.clone());
+        action.run(async move {
+            client::system_takes(&api, pid, &id, &SystemTakes { revision, any_size }).await?;
+            on_changed.call(());
+            Ok(())
+        });
+    });
     let new = typed().trim().to_string();
     rsx! {
         div { class: "dw3-pick", style: "align-items: center",
             ses_ui::EngineerInput { compact: true, placeholder: "Name", text: typed(), on_text: move |t: String| typed.set(t) }
             button { class: "dw-chip", disabled: action.busy() || new.is_empty() || new == was, onclick: move |_| change.call(Some(typed.peek().clone())), "Rename" }
             button { class: "dw-chip", title: "Only the {what} goes. What is in it stays in the model", disabled: action.busy(), onclick: move |_| change.call(None), "Take apart" }
+        }
+        match takes.as_deref() {
+            Some([]) => rsx! {
+                div { class: "dw3-pick", style: "align-items: center",
+                    button { class: "dw-chip", disabled: action.busy(), title: "Every piece of the same type and size as what is in it, now and later", onclick: move |_| take.call(Some(false)), "Take in all like these" }
+                    button { class: "dw-chip", disabled: action.busy(), title: "Every piece of the same type as what is in it, now and later", onclick: move |_| take.call(Some(true)), "In any size" }
+                }
+            },
+            Some(l) => rsx! {
+                p { class: "dw3-note", {format!("Takes in every: {}", l.join("; "))} }
+                div { class: "dw3-pick",
+                    button { class: "dw-chip", disabled: action.busy(), title: "What is in it stays", onclick: move |_| take.call(None), "Stop taking them in" }
+                }
+            },
+            None => rsx! {},
         }
         {action.error()}
     }
