@@ -386,7 +386,29 @@ pub fn of(s: &Structure, tree: &Tree) -> House {
     d.out.notes.extend(solved.parts.flags.iter().cloned());
     let lost: BTreeMap<&str, &str> = solved.flags.iter().map(|f| (f.node.as_str(), f.text.as_str())).collect();
     d.out.notes.extend(lost.values().map(|t| t.to_string()));
+    d.out.notes = by_reason(std::mem::take(&mut d.out.notes));
     d.out
+}
+
+/// One line for each reason, so seven slabs left out alike read as one.
+fn by_reason(notes: Vec<String>) -> Vec<String> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for n in notes {
+        let (who, why) = n.split_once(": ").map_or(("", n.as_str()), |(a, b)| (a, b));
+        match out.iter_mut().find(|(w, _)| w == why) {
+            Some((_, l)) => l.push(who.to_string()),
+            None => out.push((why.to_string(), vec![who.to_string()])),
+        }
+    }
+    out.into_iter()
+        .map(|(why, who)| match who.as_slice() {
+            [one] if one.is_empty() => why,
+            [one] => format!("{one}: {why}"),
+            [a, b] => format!("{a} and {b}: {why}"),
+            [a, b, rest @ ..] => format!("{a}, {b} and {} more: {why}", rest.len()),
+            [] => why,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -422,6 +444,12 @@ mod tests {
         assert!(named("Main floor")[0].says.iter().any(|(k, v)| *k == "what" && v.contains("TJI")));
         assert_eq!(h.levels.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["Main floor", "Second floor"]);
         assert!(h.notes.iter().any(|n| n.contains("opening")) && h.notes.iter().any(|n| n.contains("screws")), "{:?}", h.notes);
+    }
+
+    #[test]
+    fn what_is_left_out_alike_is_said_once() {
+        let l = ["A: thin.", "B: thin.", "C: thin.", "D: tall.", "Alone."].map(String::from).to_vec();
+        assert_eq!(by_reason(l), ["A, B and 1 more: thin.", "D: tall.", "Alone."]);
     }
 
     #[test]
