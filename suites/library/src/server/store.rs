@@ -26,10 +26,24 @@ pub(super) fn blob_id(sha_hex: &str) -> NodeRef {
     )
 }
 
-pub(super) fn doc_id(sha_hex: &str) -> NodeRef {
+/// A document made by `place` (a project, or the office) from a first file.
+/// `n` tells apart office documents that began as the same file: one may have
+/// been taken back since.
+pub(super) fn doc_id(place: Option<NodeRef>, sha_hex: &str, n: u32) -> NodeRef {
+    let place = place.map_or_else(|| "office".to_string(), |project| project.to_string());
     NodeRef::new(
         spaces::LIBRARY_DOC.id,
-        content_id(&format!("library.doc/v1/{sha_hex}")),
+        content_id(&format!("library.doc/v2/{place}/{n}/{sha_hex}")),
+    )
+}
+
+/// `project` is the one it belongs to, when one does. The same file is one
+/// edition of a document, however often it is sent.
+pub(super) fn edition_id(doc: NodeRef, project: Option<NodeRef>, sha_hex: &str) -> NodeRef {
+    let project = project.map_or_else(String::new, |project| project.to_string());
+    NodeRef::new(
+        spaces::LIBRARY_EDITION.id,
+        content_id(&format!("library.edition/v1/{doc}/{project}/{sha_hex}")),
     )
 }
 
@@ -40,11 +54,13 @@ pub(super) fn filing_id(project: NodeRef, doc: NodeRef) -> NodeRef {
     )
 }
 
-pub(super) fn product_id(doc: NodeRef, designation: &str) -> NodeRef {
+/// `at` is the edition that states it. A product from before editions has the
+/// document's id here, so look one up by its edges, never by this.
+pub(super) fn product_id(at: NodeRef, designation: &str) -> NodeRef {
     NodeRef::new(
         spaces::CATALOG_PRODUCT.id,
         content_id(&format!(
-            "library.product/v1/{doc}/{}",
+            "library.product/v1/{at}/{}",
             designation.trim().to_lowercase()
         )),
     )
@@ -225,6 +241,15 @@ pub(super) fn clean_note(note: &str) -> Result<String, String> {
     Ok(note)
 }
 
+/// An edition's name or issue date.
+pub(super) fn clean_label(raw: &str) -> Result<String, String> {
+    let label = collapse(raw);
+    if label.chars().count() > MAX_NAME {
+        return Err(format!("An edition's name and date can be at most {MAX_NAME} characters each"));
+    }
+    Ok(label)
+}
+
 pub(super) fn clean_designation(raw: &str) -> Result<String, String> {
     let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() {
@@ -337,6 +362,8 @@ pub(super) fn wanted_tags(raw: &str) -> Vec<String> {
         .collect()
 }
 
+/// `filename`, `media`, `byte_len` and `sha256` are the first edition's and
+/// never change. Which file a document is now is its latest edition.
 #[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
 pub(super) struct DocNode {
     #[n(0)]
@@ -362,6 +389,62 @@ impl Record for DocNode {
         vec![Tag::flag(TAG_SHARED, self.shared)]
     }
 }
+
+#[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+pub(super) struct EditionNode {
+    #[n(0)]
+    pub(super) number: u32,
+    #[n(1)]
+    pub(super) name: String,
+    #[n(2)]
+    pub(super) issued: String,
+    #[n(3)]
+    pub(super) filename: String,
+    #[n(4)]
+    pub(super) media: String,
+    #[n(5)]
+    pub(super) byte_len: u64,
+    #[n(6)]
+    pub(super) sha256: String,
+    #[n(7)]
+    pub(super) added_at: i64,
+}
+
+impl Record for EditionNode {}
+
+#[derive(Clone, Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+pub(super) struct OfferNode {
+    #[n(0)]
+    pub(super) title: String,
+    #[n(1)]
+    pub(super) tags: Vec<String>,
+    #[n(2)]
+    pub(super) name: String,
+    #[n(3)]
+    pub(super) issued: String,
+    #[n(4)]
+    pub(super) filename: String,
+    #[n(5)]
+    pub(super) media: String,
+    #[n(6)]
+    pub(super) byte_len: u64,
+    #[n(7)]
+    pub(super) sha256: String,
+    #[n(8)]
+    pub(super) note: String,
+    /// The name of the person who offered it.
+    #[n(9)]
+    pub(super) by: String,
+    /// `None` until a keeper answers.
+    #[n(10)]
+    pub(super) accepted: Option<bool>,
+    #[n(11)]
+    pub(super) answer: String,
+    #[n(12)]
+    pub(super) made_at: i64,
+}
+
+impl Record for OfferNode {}
 
 /// That a file is held. Its bytes are in the file store under `sha256`
 /// (ADR 0198). Records from before that hold the bytes themselves until

@@ -11,9 +11,8 @@
 //! The rules are a first pass and say so in each line's `why`: tributary
 //! widths are half the distance to the next parallel support of the same
 //! floor (or to its edge), at the place along the thing where that is most.
-//! A wall takes load off the others only when it is sure to hold the floor
-//! (ADR 0182): it is in the bearing system, or it is the outermost wall
-//! under that floor. Any other wall may be a partition.
+//! A wall takes load off the others only when it is an outside wall or is
+//! marked bearing (ADR 0208, [`super::bearing`]). Any other may be a partition.
 //!
 //! A sloped roof (ADR 0189) says which way its members run. The walls across
 //! them share its span and its eaves, a wall under its first member takes one
@@ -36,6 +35,7 @@ use ses_units::Length;
 
 use crate::scan::takedown::{self, Takedown, is_one_truss};
 
+use super::bearing::bearing_walls;
 use super::roof::Runs;
 use super::{LEVEL, MODEL, level_thickness, world_box};
 
@@ -218,7 +218,7 @@ impl Shape {
 #[derive(Default)]
 struct Share {
     width_in: f64,
-    /// Walls it passes over because nobody said they bear.
+    /// Walls it passes over because nobody marked them bearing.
     passed: BTreeSet<usize>,
     /// The middle of the next support each way, where it takes most.
     next: [Option<f64>; 2],
@@ -233,7 +233,8 @@ struct World<'a> {
     solved: &'a Solved,
     /// The framing as a drawing set would say it, when there is any.
     framing: Option<Model>,
-    bearing: &'a BTreeSet<ThingId>,
+    /// The walls that hold up what is on them.
+    bearing: BTreeSet<ThingId>,
     roofs: &'a Roofs,
 }
 
@@ -241,8 +242,8 @@ struct World<'a> {
 const ONE_PLACE_IN: f64 = 12.0;
 const Q_PER_IN: f64 = ses_units::length::Q_PER_IN as f64;
 
-/// Walls this close to the outermost one under a floor are outermost too, in.
-const OUTER_IN: f64 = 12.0;
+/// A wall this close to the end of a roof is under that end, in.
+const AT_END_IN: f64 = 12.0;
 /// How closely a thing's length is walked for its widest tributary, in.
 const STEP_IN: f64 = 12.0;
 
@@ -255,17 +256,6 @@ pub fn loads(sub: &Model, solved: &Solved, areas: &[Area], bearing: &BTreeSet<Th
     };
     let mut seen = BTreeSet::new();
     w.of(i, &mut seen)
-}
-
-/// Whether wall `id` surely holds something up: framing that says it is on
-/// it, or a floor or roof it is an outermost wall under.
-pub fn surely_bears(sub: &Model, solved: &Solved, roofs: &Roofs, id: &ThingId) -> bool {
-    let nobody = BTreeSet::new();
-    let w = World::new(sub, solved, &[], &nobody, roofs);
-    let Some((i, axis)) = sub.index(id).and_then(|i| Some((i, w.shapes[i]?.axis?))) else { return false };
-    let on = |s: &usize| w.bears_on[*s].contains(&i);
-    let sure = |s: usize| !w.shapes[s].is_some_and(|s| s.area) || sub.things[s].props.contains_key("span") || is_one_truss(&sub.things[s]) || w.holds(i, s, 1 - axis);
-    (0..sub.things.len()).filter(on).any(sure)
 }
 
 /// What the header over `opening` carries from its wall: the wall's line
@@ -340,13 +330,14 @@ impl<'a> World<'a> {
                     .collect()
             })
             .collect();
+        let bearing = bearing_walls(sub, solved, bearing);
         World {
             sub,
             shapes,
             bears_on,
             areas,
             solved,
-            framing: takedown::window(sub, solved),
+            framing: takedown::window(sub, solved, &bearing),
             bearing,
             roofs,
         }
@@ -404,6 +395,14 @@ impl<'a> World<'a> {
         let Some(model) = &self.framing else { return };
         let mut read = BTreeSet::new();
         let id = &self.sub.things[i].id;
+        // A wall nobody marked still sees what it would hold, so it is never
+        // sized for nothing; the others do not count on it.
+        let own = (!self.holds(i)).then(|| {
+            let mut m = model.clone();
+            m.things[i].props.insert("bearing".into(), "true".into());
+            m
+        });
+        let model = own.as_ref().unwrap_or(model);
         for s in Takedown::linked(model, self.solved).framing(id, &mut read) {
             // Named by the bay's id, then what of it.
             let (bay, rest) = s.label.split_once(", ").unwrap_or((&s.label, ""));
@@ -460,19 +459,11 @@ impl<'a> World<'a> {
         out
     }
 
-    /// Whether support `u` of area `s` surely holds it across `k`. A beam or
-    /// a column is drawn to; a wall may be a partition the floor only passes
-    /// over, unless it is said to bear or nothing is under the floor past it.
-    fn holds(&self, u: usize, s: usize, k: usize) -> bool {
+    /// Whether support `u` takes load off the others. A beam or a column is
+    /// drawn to; an inside wall may be a partition unless it is marked.
+    fn holds(&self, u: usize) -> bool {
         let t = &self.sub.things[u];
-        if !t.kind.as_str().starts_with("wall") || self.bearing.contains(&t.id) {
-            return true;
-        }
-        let Some(me) = self.shapes[u] else { return false };
-        let mids = self.bears_on[s].iter().filter_map(|&o| self.shapes[o]).filter(|o| o.axis.is_none_or(|a| a != k)).map(|o| o.mid(k));
-        let (lo, hi) = mids.fold((f64::MAX, f64::MIN), |(l, h), m| (l.min(m), h.max(m)));
-        let near = OUTER_IN * Q_PER_IN;
-        me.mid(k) <= lo + near || me.mid(k) >= hi - near
+        !t.kind.as_str().starts_with("wall") || self.bearing.contains(&t.id)
     }
 
     /// The width of area `s` across `k` that thing `i` carries, in: half way
@@ -485,7 +476,7 @@ impl<'a> World<'a> {
         let past = self.roofs.get(&self.sub.things[s].id).filter(|r| r.axis == k).map_or(0.0, |r| r.past_in * Q_PER_IN);
         let tol = level_thickness().quanta() as f64;
         let c = me.mid(k);
-        let others: Vec<(usize, Shape, bool)> = self.bears_on[s].iter().filter(|&&u| u != i).filter_map(|&u| Some((u, self.shapes[u]?))).filter(|(_, u)| u.axis.is_none_or(|a| a != k)).map(|(u, o)| (u, o, self.holds(u, s, k))).collect();
+        let others: Vec<(usize, Shape, bool)> = self.bears_on[s].iter().filter(|&&u| u != i).filter_map(|&u| Some((u, self.shapes[u]?))).filter(|(_, u)| u.axis.is_none_or(|a| a != k)).map(|(u, o)| (u, o, self.holds(u))).collect();
         // The part of it that is under the area.
         let along = 1 - k;
         let (a, b) = (me.lo[along].max(sh.lo[along]), me.hi[along].min(sh.hi[along]));
@@ -516,7 +507,7 @@ impl<'a> World<'a> {
 
     /// Whether something at `me` is under an end of area `sh` along `k`.
     fn at_an_end(&self, me: Shape, sh: Shape, k: usize) -> bool {
-        let near = OUTER_IN * Q_PER_IN;
+        let near = AT_END_IN * Q_PER_IN;
         me.mid(k) <= sh.lo[k] + near || me.mid(k) >= sh.hi[k] - near
     }
 
@@ -524,7 +515,7 @@ impl<'a> World<'a> {
     fn passed_over(&self, out: &mut Loads, s: usize, passed: &BTreeSet<usize>) {
         if !passed.is_empty() {
             let walls = passed.iter().map(|&u| self.name(u)).collect::<Vec<_>>().join(", ");
-            out.notes.push(format!("{} also passes over {walls}, which nobody said is bearing, so it takes no load off this. If it holds {0} up, click Bearing on it.", self.name(s)));
+            out.notes.push(format!("{} also passes over {walls}, which nobody marked bearing, so it takes no load off this. If it holds {0} up, click Bearing on it.", self.name(s)));
         }
     }
 
@@ -643,6 +634,8 @@ impl<'a> World<'a> {
         for s in carried {
             let Some(sh) = self.shapes[s] else { continue };
             if spans(s) {
+                let across = |u: &usize| *u != i && !self.holds(*u) && self.shapes[*u].is_some_and(|o| o.axis == axis);
+                self.passed_over(&mut out, s, &self.bears_on[s].iter().copied().filter(across).collect());
                 continue;
             }
             if sh.area && is_one_truss(&self.sub.things[s]) {
